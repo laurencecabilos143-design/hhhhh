@@ -53,7 +53,7 @@ jobs:
         shell: bash   # explicit shell => bash -e -o pipefail, so Gradle failures fail the step
         working-directory: work/sable
         run: |
-          G="bash ./gradlew -PsableForgeBackport=true --no-daemon --stacktrace"
+          G="bash ./gradlew -PsableForgeBackport=true --no-daemon --no-parallel --stacktrace"
           REPO=forge/build/targetModpackRepository
           CREATE="$GITHUB_WORKSPACE/work/target_modpack/mods/create-1.20.1-6.0.8.jar"
           : > "$GITHUB_WORKSPACE/diag.log"
@@ -81,9 +81,11 @@ jobs:
           # 3) The real build, using Sable's own production pipeline:
           #    jarJar -> reobfJarJar (SRG names + mixin @Shadow mappings) -> nest Companion/Rapier.
           #    Stopping at jarJar leaves a dev (mojmap) jar that crashes in-game.
-          $G :forge:rapierBackportClasses :forge:jarJar :forge:reobfJarJar \
+          # Separate invocations, in order: the Rapier jar task needs the compiled classes to exist first.
+          $G :forge:rapierBackportClasses 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
+          $G :forge:jarJar :forge:reobfJarJar \
              :forge:packageCompanionIntoFinalForgeArtifact :forge:packageRapierIntoFinalForgeArtifact \
-             2>&1 | tee "$GITHUB_WORKSPACE/build.log"
+             2>&1 | tee -a "$GITHUB_WORKSPACE/build.log"
           # Optional static check of the final artifact; informational only.
           $G :forge:verifyStandaloneForgeArtifact 2>&1 | tee -a "$GITHUB_WORKSPACE/diag.log" || true
           JAR=$(ls forge/build/libs/*-all.jar | head -n1)
