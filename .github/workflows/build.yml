@@ -39,14 +39,17 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
           mkdir -p work/target_modpack/mods
-          URL=$(curl -fsSG -A "sable-port-build" https://api.modrinth.com/v2/project/create/version \
+          URL=$(curl -fsSG --retry 5 --retry-all-errors --retry-delay 5 -A "sable-port-build" https://api.modrinth.com/v2/project/create/version \
             --data-urlencode 'game_versions=["1.20.1"]' --data-urlencode 'loaders=["forge"]' \
             | jq -r '[.[].files[] | select(.filename=="create-1.20.1-6.0.8.jar")][0].url // empty')
           if [ -z "$URL" ]; then echo "ERROR: Create 6.0.8 jar not found on Modrinth" | tee build.log; exit 1; fi
-          curl -fsSL -o work/target_modpack/mods/create-1.20.1-6.0.8.jar "$URL"
+          echo "Downloading Create from: $URL"
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o work/target_modpack/mods/create-1.20.1-6.0.8.jar "$URL" \
+            || { echo "ERROR: Create download failed: $URL" | tee build.log; exit 1; }
           LZ4="$HOME/.gradle/caches/modules-2/files-2.1/at.yawk.lz4/lz4-java/1.11.0/b9669fb5e3ccf50a579c9a4f750cab37ce8fce1b"
           mkdir -p "$LZ4"
-          curl -fsSL -o "$LZ4/lz4-java-1.11.0.jar" https://repo1.maven.org/maven2/at/yawk/lz4/lz4-java/1.11.0/lz4-java-1.11.0.jar
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$LZ4/lz4-java-1.11.0.jar" https://repo1.maven.org/maven2/at/yawk/lz4/lz4-java/1.11.0/lz4-java-1.11.0.jar \
+            || { echo "ERROR: lz4-java download failed" | tee build.log; exit 1; }
 
       - name: Build Sable
         if: steps.cache.outputs.cache-hit != 'true'
