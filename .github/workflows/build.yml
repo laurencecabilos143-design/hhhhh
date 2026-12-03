@@ -53,10 +53,33 @@ jobs:
         shell: bash   # explicit shell => bash -e -o pipefail, so Gradle failures fail the step
         working-directory: work/sable
         run: |
-          # List the forge tasks so the log shows which jar task really exists.
-          bash ./gradlew -PsableForgeBackport=true :forge:tasks --all --no-daemon -q 2>&1 | grep -iE 'jar|rapier|shadow' | tee "$GITHUB_WORKSPACE/tasks.log" || true
-          # jarJar is what ForgeGradle uses to make the "-all" jar; change if the log above shows another name.
-          bash ./gradlew -PsableForgeBackport=true :forge:rapierBackportClasses :forge:jarJar --no-daemon --stacktrace 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
+          G="bash ./gradlew -PsableForgeBackport=true --no-daemon --stacktrace"
+          REPO=forge/build/targetModpackRepository
+          CREATE="$GITHUB_WORKSPACE/work/target_modpack/mods/create-1.20.1-6.0.8.jar"
+          : > "$GITHUB_WORKSPACE/diag.log"
+
+          # Task list, for reference.
+          $G :forge:tasks --all -q 2>&1 | grep -iE 'jar|rapier|shadow' > "$GITHUB_WORKSPACE/tasks.log" || true
+
+          # 1) Stage the Create dependencies, then record what actually landed where.
+          $G :forge:prepareTargetModpackDependencies 2>&1 | tee -a "$GITHUB_WORKSPACE/diag.log"
+          {
+            echo "== contents of $REPO"; ls -la "$REPO" 2>&1 || true
+            echo "== staged-looking jars anywhere under forge/build"
+            find forge/build -type f \( -iname '*create-1.20.1*' -o -iname '*flywheel*' -o -iname '*registrate*' -o -iname '*ponder*' \) 2>/dev/null
+            echo "== nested jars inside Create"
+            unzip -l "$CREATE" 'META-INF/jarjar/*' 2>&1 || true
+          } 2>&1 | tee -a "$GITHUB_WORKSPACE/diag.log"
+
+          # 2) Fallback: if the flat repo is missing jars, seed it from the Create jar
+          #    (Create itself plus the jars nested in its JarJar folder). -n never overwrites.
+          mkdir -p "$REPO"
+          [ -f "$REPO/create-1.20.1-6.0.8.jar" ] || cp "$CREATE" "$REPO/create-1.20.1-6.0.8.jar"
+          unzip -n -j -q "$CREATE" 'META-INF/jarjar/*.jar' -d "$REPO" || true
+          echo "== repo after seeding"; ls -la "$REPO" | tee -a "$GITHUB_WORKSPACE/diag.log"
+
+          # 3) The real build. jarJar is what ForgeGradle uses to make the "-all" jar.
+          $G :forge:rapierBackportClasses :forge:jarJar 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
           JAR=$(ls forge/build/libs/*-all.jar | head -n1)
           echo "Using $JAR"
           cp "$JAR" "$GITHUB_WORKSPACE/sable.jar"
@@ -104,4 +127,5 @@ jobs:
           path: |
             build.log
             tasks.log
+            diag.log
           if-no-files-found: ignore
